@@ -4,7 +4,7 @@ BrightLearn AI Data Analyst Assessment — Submission \& Audit Trail
 
 
 
-1\. How to Run the Analysis
+1\.** How to Run the Analysis**
 
 
 
@@ -44,23 +44,23 @@ SELECT COUNT(\*) AS sales\_line\_count FROM fact\_sales\_line;
 
 Metric Name	Grain	Formula	Population \& Rules	Time Basis	Source Tables	Known Limitations
 
-Net Sales (net\_sales)
+**Net Sales (net\_sales)**
 
 &#x09;Sales line item (sales\_line\_key)	SUM(net\_amount) where net\_amount = gross\_amount - discount\_amount + dispensing\_fee	All 315,182 lines (308,760 sales + 6,422 signed returns netted); includes walk-in and member trade.	4-4-5 Fiscal Period (fiscal\_year, fiscal\_period) or Calendar Month (year, month).	fact\_sales\_line, dim\_date, dim\_product, dim\_store	Walk-in transactions have NULL customer\_key and are excluded from member-level metrics.
 
-Active Wellness Club Members
+**Active Wellness Club Members**
 
 &#x09;Customer (customer\_key)	COUNT(DISTINCT customer\_key)	Current loyalty records filtered on is\_current\_tier = TRUE.	Point-in-time current snapshot.	dim\_customer	Historical tier membership counts require interval joins on tier\_valid\_from / tier\_valid\_to.
 
-Annual Spend per Member
+**Annual Spend per Member**
 
 &#x09;Customer (customer\_key)	SUM(net\_amount) / COUNT(DISTINCT customer\_key)	Current members (is\_current\_tier = TRUE); walk-in (NULL customer\_key) sales excluded.	Trailing 365 days ending on latest transaction date in fact\_sales\_line.	dim\_customer, fact\_sales\_line, dim\_date	Members with zero purchases in the 12-month window (10 of 6,240) are retained in the population denominator.
 
-Defended Gross Margin
+**Defended Gross Margin**
 
 &#x09;Product / Category (category)	SUM(net\_amount - (quantity \* cost\_price))	Restricted to sales lines whose product\_key has a non-null cost\_price in product\_cost\_greg.	Full 18-month trading history (2025-01-01 to 2026-06-30).	fact\_sales\_line, dim\_product, product\_cost\_greg	Excludes uncosted SKUs (cost\_price IS NULL) so missing costs are never overstated as 100% margin.
 
-Campaign Incremental Uplift (DiD)
+**Campaign Incremental Uplift (DiD)**
 
 &#x09;Member (customer\_key)	AVG(post\_12w - pre\_12w)\_treatment - AVG(post\_12w - pre\_12w)\_holdout	All assigned members in fact\_campaign\_audience (campaign\_id = 'WC-2026-03'), including zero-spend members.	12 weeks pre-send (2025-12-08 to 2026-03-01) vs. 12 weeks post-send (2026-03-02 to 2026-05-24).	fact\_campaign\_audience, fact\_sales\_line, dim\_date	Does not deduct direct campaign print/mailing costs or promotional discount funding.
 
@@ -68,13 +68,13 @@ Campaign Incremental Uplift (DiD)
 
 
 
-3\. Answers to Questions 1–6
+**3\. Answers to Questions 1–6**
 
 
 
 
 
-Q1. Net Sales by Category — FY2026 \& FY2027 to Date (vw\_q1\_net\_sales\_by\_category)
+**Q1. Net Sales by Category — FY2026 \& FY2027 to Date (vw\_q1\_net\_sales\_by\_category)**
 
 
 
@@ -84,7 +84,7 @@ Q1. Net Sales by Category — FY2026 \& FY2027 to Date (vw\_q1\_net\_sales\_by\_
 
 
 
-Q2. Wellness Club Membership \& Annual Spend (vw\_q2\_wellness\_club\_annual\_spend)
+**Q2. Wellness Club Membership \& Annual Spend (vw\_q2\_wellness\_club\_annual\_spend)**
 
 
 
@@ -102,7 +102,7 @@ Q2. Wellness Club Membership \& Annual Spend (vw\_q2\_wellness\_club\_annual\_sp
 
 
 
-Q3. 18-Month Net Sales Growth by Category \& Store — Price vs. Volume (vw\_q3\_growth\_price\_vs\_volume)
+**Q3. 18-Month Net Sales Growth by Category \& Store — Price vs. Volume (vw\_q3\_growth\_price\_vs\_volume)**
 
 
 
@@ -110,7 +110,7 @@ Q3. 18-Month Net Sales Growth by Category \& Store — Price vs. Volume (vw\_q3\
 
 
 
-Q4. Category Earnings \& Marketing Summary Reconciliation (vw\_q4\_category\_earnings\_reconciliation)
+**Q4. Category Earnings \& Marketing Summary Reconciliation (vw\_q4\_category\_earnings\_reconciliation)**
 
 
 
@@ -150,7 +150,7 @@ Wellness food
 
 
 
-Q5. March 2026 Wellness Club Activation (WC-2026-03) \& Holdout Sizing (vw\_q5a \& vw\_q5b)
+**Q5. March 2026 Wellness Club Activation (WC-2026-03) \& Holdout Sizing (vw\_q5a \& vw\_q5b)**
 
 
 
@@ -160,7 +160,7 @@ Q5. March 2026 Wellness Club Activation (WC-2026-03) \& Holdout Sizing (vw\_q5a 
 
 
 
-Q6. Legacy Reports Audit \& Line-by-Line R1 Reconciliation (vw\_q6a \& vw\_q6b)
+**Q6. Legacy Reports Audit \& Line-by-Line R1 Reconciliation (vw\_q6a \& vw\_q6b)**
 
 
 
@@ -196,7 +196,7 @@ Dispensary
 
 
 
-4\. Assumptions and Judgment Calls
+**4\. Assumptions and Judgment Calls**
 
 
 
@@ -210,7 +210,7 @@ Dispensary
 
 
 
-5\. Reconciliation and Unresolved Issues
+**5\. Reconciliation and Unresolved Issues**
 
 
 
@@ -222,7 +222,7 @@ Dispensary
 
 
 
-6\. Recommendations
+**6\. Recommendations**
 
 
 
