@@ -24,7 +24,7 @@ BrightLearn AI Data Analyst Assessment — Submission \& Audit Trail
 
 SELECT COUNT(\*) AS sales\_line\_count FROM fact\_sales\_line;
 
-Use code with caution.
+
 
 &#x09;4. Create the eight Databricks-compatible analytical views (vw\_q1 through vw\_q6b):
 
