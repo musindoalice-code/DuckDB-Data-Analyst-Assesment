@@ -4,6 +4,7 @@
 # environment_version = "6"
 # dependencies = [
 #   "duckdb",
+#   "seaborn",
 # ]
 # ///
 # MAGIC %pip install duckdb seaborn
