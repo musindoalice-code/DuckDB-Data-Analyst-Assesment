@@ -5,115 +5,84 @@
 ![SQL](https://shields.io)
 ![Dashboard](https://shields.io)
 
-This repository holds my complete solution for the **BrightLearn AI Data Analyst Assessment**. Working with a retail and pharmacy dataset (`assessment.duckdb` — **315,182 sales line items**), I built a clean analytical layer in SQL and an interactive executive dashboard to answer six core business questions around category performance, loyalty member value, 18-month growth drivers, profitability, campaign lift, and BI report governance.
+This repository contains my complete solution for the **BrightLearn AI Data Analyst Assessment**. 
+
+The project analyzes synthetic retail data from a **40-store South African pharmacy group** selling front shop, dispensary, beauty, and baby products alongside its **Wellness Club** loyalty program. Using **315,182 sales line items** in `assessment.duckdb`, I built a clean, Databricks-compatible SQL layer (`views.sql`) and an interactive executive dashboard to answer six real-world business questions and reconcile conflicting reports down to the exact rand.
 
 ---
 
 ## 🎯 What I Set Out to Do
-My goal wasn't just to pull numbers—it was to build a **single source of truth** that executives could trust. Retail data gets messy fast when different teams use different definitions for sales, returns, and fiscal calendars. I wanted to create reusable, Databricks-compatible SQL views (`views.sql`) that power an interactive dashboard while bridging the gap between legacy reports and modern "Gold" metrics down to the exact cent.
+In a retail pharmacy business, numbers easily get tangled between regulated prescription fees, front-shop promotions, loyalty tier changes, and a 4-4-5 fiscal calendar. On top of a clean 8-table "Gold" warehouse, the business was still relying on two undocumented spreadsheets (`product_cost_greg` and `mkt_category_month`) and 12 legacy BI reports.
+
+My goal was to build a **single source of truth**: reusable SQL views that answer leadership's questions accurately while explaining—in plain business terms—why older spreadsheets and legacy reports didn't match.
 
 ---
 
 ## 💡 What I Discovered & Learned
 
 ### Key Discoveries in the Data
-* **Returns Were Inflating Legacy Numbers:** Legacy report `R1` looked much higher than our Gold sales numbers because it treated customer returns (`6,422` rows totaling `-R4,682,443`) as positive till activity (`ABS(gross_amount)`) instead of subtracting them.
-* **The "100% Margin" Trap:** High-volume categories like Beauty (`R18.90M`) and Dispensary (`R17.69M`) had thousands of sales lines missing supplier unit costs (`cost_price IS NULL`). Treating missing costs as `R0` would have falsely inflated profit margins.
-* **Campaign Selection Bias:** Simply comparing campaign recipients to non-recipients overstated success. Using a Difference-in-Differences (DiD) approach isolated the true behavioral lift from baseline spending habits.
-* **Severe Report Bloat:** Out of 12 legacy BI reports, 7 contradicted Gold definitions, and several were either completely unused or duplicates of newer reports.
+* **Marketing's "+180% Campaign Lift" Was Mostly Selection Bias:** Marketing claimed the March 2026 campaign drove over 180% higher spend among recipients. By comparing pre- and post-campaign behavior against a holdout group (Difference-in-Differences), I found that recipients were already higher spenders before the mailer went out. The *true* net uplift was **+R1,693.38 per member** (~R4.10M total)—still a solid win, but very different from Marketing's headline claim.
+* **Legacy Report R01 Inflated Sales by Counting Returns Twice:** R01's owner believed their March 2026 figure was right and the Gold number was wrong. Digging into the logic revealed that R01 summed absolute till activity (`ABS(gross_amount)`), turning **6,422 customer returns (-R4.68M)** into positive sales, while also mixing up calendar dates, discounts, and dispensing fees.
+* **The "100% Profit Margin" Trap:** Because `product_cost_greg` was maintained manually in Merchandise, thousands of SKUs—including **R18.90M in Beauty** and **R17.69M in Dispensary** sales—had missing unit costs (`NULL`). Treating missing costs as `R0` would have artificially inflated gross margins.
+* **Loyalty Tier History Double-Counting:** Because Wellness Club tiers are reviewed every 1 January and 1 July (closing old rows and opening new ones in `dim_customer`), querying the customer table without filtering on `is_current_tier = TRUE` inflates the active member count.
 
 ### What I Learned
-* **Reconciliation Builds Stakeholder Trust:** Executives won't adopt a new dashboard if it clashes with a report they've used for years—even when the new numbers are right. Building a transparent, rand-for-rand bridge to explain *why* numbers differ is just as important as the analysis itself.
-* **Defensive SQL Prevents Silent Errors:** Working with Slowly Changing Dimensions (`dim_customer` tier history) and partial cost tables reinforced how important it is to filter active states (`is_current_tier = TRUE`) and isolate uncosted revenue rather than letting `NULL`s skew totals.
-* **Power Analysis Saves Marketing Budget:** Running sample size calculations upfront showed that detecting a realistic 5% campaign lift requires **7,512 holdout members per group**—a critical guardrail against running underpowered A/B tests.
+* **Reconciliation Earns Trust:** Stakeholders rarely abandon a familiar report just because a data analyst says it's wrong. Walking an owner line-by-line through the exact rand differences (dates, discounts, dispensing fees, and returns) to achieve a **R0.00 residual variance** is what turns skepticism into adoption.
+* **Domain Rules Drive SQL Logic:** Understanding South African pharmacy rules—like regulated Single Exit Prices (`list_price`), dispensing fee bands on scripts, and 4-4-5 fiscal periods starting on the Monday of the week holding 1 March—was essential to writing accurate queries.
+* **Statistical Power Protects Budgets:** Running sample size math before scaling a campaign prevents teams from running underpowered tests that can't reliably detect realistic changes.
 
 ---
 
-## 📊 Executive Summary & Key Findings
+## 🗂️ Understanding the Dataset (`assessment.duckdb`)
 
-* **Wellness Club Member Value (Q2):** Out of **6,240** active Wellness Club members, **6,230** shopped in the past 12 months—generating **R142,524,460.32** in net sales (**R22,840.46** per member, or **R22,877.97** per active shopper).
-* **Category Profitability (Q4):** **Beauty** leads defended gross margin at **R23.67M** (excluding R18.90M in uncosted SKU sales), followed by **Front Shop** (R19.07M), **Baby** (R13.52M), **Dispensary** (R11.96M), **Pharmacy OTC** (R9.10M), and **Wellness Food** (R3.13M).
-* **March 2026 Campaign Lift & Sample Sizing (Q5):** Across 2,422 treatment members vs. 1,054 holdout members in `WC-2026-03`, average 12-week spend rose by **+R1,951.66** in the treatment group vs. **+R258.29** in holdout. This gives a **net Difference-in-Differences uplift of +R1,693.38 per member** (~R4.10M total incremental net sales). To detect a 5% uplift (`R419.83` above the `R8,396.68` holdout baseline, SD `R9,189.08`) at 80% power ($\alpha = 0.05$), future campaigns need **7,512 holdout members per group**.
-* **Legacy Report Reconciliation (Q6):** Reconciling legacy report **R1** (March 2026) against **Gold** (FY2027 Period 1: `2026-02-23` to `2026-03-22`) produces **R0.00 variance** across all 6 categories once adjusted for:
-  1. Calendar month vs. 4-4-5 fiscal cutoff dates
-  2. Gross till sales vs. net sales after discounts
-  3. Exclusion of pharmacy dispensing fees
-  4. R1 counting returns as positive till activity
+The database contains **8 Gold-layer tables** and **2 unverified business files** passed down without documentation:
 
----
-
-## 🚀 Strategic Recommendations & Next Steps
-
-1. **Retire Outdated BI Reports Immediately:** Decommission **R9** (0 views in 90 days), **R10** (4 views; redundant subset of R5), and **R7** (one-off biased campaign report), and align the remaining conflicting reports with Gold definitions.
-2. **Close the Cost Data Gap:** Request complete historical and current supplier SKU cost schedules from **Merchandise & Finance** so uncosted sales (especially in Beauty and Dispensary) can be included in true gross profit reporting.
-3. **Audit Guest Checkouts:** Partner with **POS & Data Engineering** to verify whether sales rows with `NULL` `customer_key` represent true non-member checkouts or unmapped loyalty card swipes.
-4. **Track Campaign Execution Costs:** Gather direct marketing spend (SMS, mailers, promo execution) from **Marketing Operations** to pair with revenue lift and calculate true net campaign ROI.
-5. **Enforce Sample Size Minimums:** Require at least **7,512 members per arm** (treatment and holdout) on future loyalty campaigns aiming to measure a 5% spend uplift.
+| Table | Layer | Grain & Business Notes |
+| :--- | :---: | :--- |
+| `fact_sales_line` | Gold | One product line per transaction (`315,182` rows). `customer_key` is `NULL` for walk-in trade. `net_amount = gross_amount - discount_amount + dispensing_fee`. |
+| `fact_campaign_audience` | Gold | One member selected for a campaign; `audience_group` tracks treatment vs. holdout. |
+| `dim_customer` | Gold | One row per member per tier version (SCD Type 2), bounded by `tier_valid_from` and `tier_valid_to`. |
+| `dim_product` | Gold | Product catalog; `is_script` flags regulated prescription medicine (`list_price` = Single Exit Price). |
+| `dim_store` | Gold | The 40 retail pharmacy locations across South Africa. |
+| `dim_date` | Gold | Maps calendar dates to the **4-4-5 fiscal calendar** (starts Monday of the week holding 1 March). |
+| `legacy_reports` | Gold | Metadata, owner definitions, and 90-day view counts for the 12 legacy BI reports (`R01`–`R12`). |
+| `legacy_report_figures` | Gold | The last published figures from each legacy report. |
+| `product_cost_greg` | *Non-Gold* | Manual unit cost sheet kept by Merchandise—the only cost data available, with gaps across several SKUs. |
+| `mkt_category_month` | *Non-Gold* | Marketing's own monthly sales summary by category (uses calendar months and excludes key adjustments). |
 
 ---
 
-## 📁 Repository Structure & Data Model
+## 📊 Executive Answers & Key Findings
 
-| File / Folder | What It Does |
+1. **Fiscal Category Performance (Head of Retail — Q1):** Built period-by-period net sales views across all 6 categories for `FY2026` and `FY2027` to date using the 4-4-5 fiscal calendar (`vw_q1_net_sales_by_category`).
+2. **Wellness Club Member Value (Wellness Club Manager — Q2):** Filtering on `is_current_tier = TRUE`, there are **6,240 active members**, of whom **6,230** shopped in the trailing 12 months—generating **R142,524,460.32** in net sales (**R22,840.46** per member; **R22,877.97** per active shopper).
+3. **18-Month Growth Drivers (Merchandise Director — Q3):** Decomposed 18-month net sales growth by category and store into **price vs. volume** effects (`vw_q3_growth_price_vs_volume`), comparing the first 9 months against the most recent 9 months.
+4. **Category Profitability & Marketing Reconciliation (Head of Retail — Q4):** Separated defended gross profit (where unit cost is known) from uncosted SKU sales so numbers can be backed up in an audit. **Beauty** leads defended gross margin at **R23.67M** (with R18.90M in uncosted sales), followed by **Front Shop** (R19.07M), **Baby** (R13.52M), **Dispensary** (R11.96M), **Pharmacy OTC** (R9.10M), and **Wellness Food** (R3.13M). Accounted for every rand of variance against `mkt_category_month` and recommended reporting strictly from the Gold layer.
+5. **March 2026 Campaign & Holdout Sizing (Marketing — Q5):** Across 2,422 treatment vs. 1,054 holdout members in `WC-2026-03`, average 12-week spend rose **+R1,951.66** in treatment vs. **+R258.29** in holdout—a **net Difference-in-Differences uplift of +R1,693.38 per member** (~R4.10M total incremental net sales). While positive, the evidence does not support Marketing's inflated +180% claim. To detect a **5% uplift** (`R419.83` above the `R8,396.68` holdout baseline, SD `R9,189.08`) at **80% statistical power** ($\alpha = 0.05$), the next campaign requires **7,512 holdout members per group**.
+6. **Legacy BI Governance & R01 Reconciliation (Analytics Lead — Q6):** Seven of the 12 legacy reports conflict with Gold definitions (`R01, R03, R05, R07, R08, R09, R11`). Recommended retiring **R09** (0 views in 90 days), **R10** (4 views; redundant subset of R05), and **R07** (one-off biased campaign report) first. Reconciled **R01 (March 2026)** to **Gold (FY2027 Period 1: `2026-02-23` to `2026-03-22`)** down to **R0.00 residual variance** across all 6 categories by bridging:
+   * Calendar March dates vs. 4-4-5 fiscal period cutoffs
+   * Gross till sales vs. net sales after discounts
+   * Exclusion of regulated pharmacy dispensing fees
+   * R01 counting returns positively as till volume (`ABS(gross_amount)`)
+
+---
+
+## 🚀 Recommendations & Assumptions
+
+### Evidence-Backed Recommendations
+1. **Decommission Conflicting Legacy Reports & Adopt Gold Views:** Immediately retire **R09, R10, and R07**, and migrate stakeholders onto the standardized Gold SQL views so Retail, Finance, and Marketing work off identical fiscal and net-sales rules.
+2. **Formalize SKU Cost Governance with Merchandise & Finance:** Replace the manual `product_cost_greg` spreadsheet with an automated supplier cost feed to close the cost gap in Beauty (R18.90M uncosted) and Dispensary (R17.69M uncosted).
+3. **Enforce Holdout Sizing & Cost Tracking on Campaigns:** Require **7,512 members per arm** (treatment and holdout) when testing for a 5% spend lift, and capture direct campaign execution costs (SMS/print spend) so Marketing can measure true net ROI rather than top-line revenue alone.
+
+### Key Assumptions & Who to Ask
+* **Missing SKU Costs (`product_cost_greg`):** Assumed `NULL` cost rows represent missing data rather than zero-cost items, reporting them separately as "uncosted net sales." *Ask:* **Merchandise & Finance** for complete historical supplier cost schedules.
+* **Walk-In Transactions (`customer_key IS NULL`):** Assumed unlinked sales represent non-member walk-in trade rather than system errors. *Ask:* **POS Operations / Data Engineering** to confirm loyalty card scan capture rates at the till.
+* **Campaign Execution Spend:** Assumed incremental net sales represent gross top-line lift prior to marketing overhead. *Ask:* **Marketing Operations** for mailer/SMS unit costs to calculate net profitability.
+
+---
+
+## 📁 Repository Contents & SQL Views
+
+| File / Folder | Description |
 | :--- | :--- |
-| **`views.sql`** | Standalone ANSI/Databricks-compatible SQL script creating the 8 analytical views (`vw_q1`–`vw_q6b`). |
-| **`SUBMISSION.md`** | Deep-dive executive write-up covering methodology, rand-for-rand reconciliations, and assumptions. |
-| **`dashboard/`** | Interactive HTML executive dashboard (`Head of Retail - Monthly Executive Dashboard.html`) and screenshots. |
 
-### Analytical Views (`views.sql`)
-All views use standard SQL syntax that runs natively in both **DuckDB** and **Databricks SQL**:
-
-| View Name | Granularity | Question |
-| :--- | :--- | :---: |
-| `vw_q1_net_sales_by_category` | One row per `(fiscal_year, fiscal_period, category)` | **Q1** |
-| `vw_q2_wellness_club_annual_spend` | Single summary row across active loyalty members | **Q2** |
-| `vw_q3_growth_price_vs_volume` | One row per `(category, store_name)` comparing first 9M vs. last 9M | **Q3** |
-| `vw_q4_category_earnings_reconciliation` | One row per category bridging Gold margin vs. Marketing summary | **Q4** |
-| `vw_q5a_campaign_wc202603_evaluation` | One row per `audience_group` (treatment vs. holdout) | **Q5** |
-| `vw_q5b_next_campaign_holdout_size` | Single summary row with required statistical power sample size | **Q5** |
-| `vw_q6a_legacy_reports_audit` | One row per legacy report (`R1`–`R12`) | **Q6** |
-| `vw_q6b_r1_vs_gold_reconciliation` | One row per category reconciling R1 (Mar 2026) vs. Gold (FY27 P1) | **Q6** |
-
----
-
-## 💻 How to Import, Build & Run
-
-### Prerequisites
-* **DuckDB** (`v1.1` or later)
-* **Any web browser** (Chrome, Edge, Safari, Firefox) to view the dashboard
-* *[TODO: Add your dashboard tool and version if applicable, e.g., Power BI Desktop v2.138+ / Tableau Desktop 2024.3]*
-
-### Step-by-Step Setup
-1. **Unzip the Data:** Extract the supplied assessment files into a `Files/` directory in the root of this repository.
-2. **Import Data & Build the Database:**
-   * **macOS / Linux:**
-     ```bash
-     duckdb assessment.duckdb < load_data.sql
-     ```
-   * **Windows PowerShell:**
-     ```powershell
-     duckdb assessment.duckdb -c ".read load_data.sql"
-     ```
-3. **Verify the Import:** Confirm all rows loaded properly by running:
-   ```sql
-   SELECT COUNT(*) FROM fact_sales_line;
-   -- Expected output: 315182
-   ```
-4. **Create the Analytical Views:**
-   * **macOS / Linux:**
-     ```bash
-     duckdb assessment.duckdb < views.sql
-     ```
-   * **Windows PowerShell:**
-     ```powershell
-     duckdb assessment.duckdb -c ".read views.sql"
-     ```
-5. **Open the Dashboard:** Double-click or open `dashboard/Head of Retail - Monthly Executive Dashboard.html` in your web browser.
-
----
-
-## 📈 Interactive Dashboard
-
-The dashboard lets stakeholders slice net sales, defended margin, member spend, and campaign uplift by **fiscal year (`FY2026–FY2027`)**, **fiscal period**, **product category**, **store**, and **campaign audience group**.
-
-🎥 **Walkthrough Recording:** *[TODO: Paste walkthrough video link here]*
