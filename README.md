@@ -81,7 +81,61 @@ The database contains **8 Gold-layer tables** and **2 unverified business files*
 
 ---
 
+
+💻 Step-by-Step Setup & Reproduction Guide
+
+Follow every step below to build the database from scratch, verify the row counts, create the views, and launch the dashboard.
+
+Step 0: Check Prerequisites
+
+Before starting, ensure you have:
+• DuckDB CLI (v1.1 or later) installed and available in your terminal.
+• Any modern web browser (Chrome, Edge, Safari, Firefox) to view the HTML dashboard.
+• [TODO: Add your dashboard tool and version if applicable, e.g., Power BI Desktop v2.138+ / Tableau Desktop 2024.3]
+
+Step 1: Clone the Repository & Extract Data
+
+1. Clone or download this repository to your local machine and open your terminal in the project's root folder.
+2. Unzip the supplied assessment data files into a folder named Files/ inside the root directory (so that load_data.sql can locate the source files).
+
+Step 2: Import the Raw Data & Build assessment.duckdb
+
+Run the load script to create the DuckDB database and populate all 10 tables:
+• On macOS / Linux:
+  bash duckdb assessment.duckdb < load_data.sql   
+• On Windows (PowerShell):
+  powershell duckdb assessment.duckdb -c ".read load_data.sql"   
+
+Step 3: Verify the Data Load
+
+Confirm that all sales records imported properly without missing rows:
+• On macOS / Linux:
+  bash duckdb assessment.duckdb -c "SELECT COUNT(*) AS row_count FROM fact_sales_line;"   
+• On Windows (PowerShell):
+  powershell duckdb assessment.duckdb -c "SELECT COUNT(*) AS row_count FROM fact_sales_line;"   
+Expected Output: 315182
+
+Step 4: Create the 8 Analytical Views
+
+Execute views.sql to build all reporting views (vw_q1 through vw_q6b) inside assessment.duckdb:
+• On macOS / Linux:
+  bash duckdb assessment.duckdb < views.sql   
+• On Windows (PowerShell):
+  powershell duckdb assessment.duckdb -c ".read views.sql"   
+
+Step 5: Verify the Views (Optional Quick Check)
+
+Check that all 8 views were created and return data:
+bash duckdb assessment.duckdb -c "SELECT table_name FROM information_schema.views ORDER BY table_name;" 
+
+Step 6: Launch the Interactive Dashboard
+
+1. Navigate to the dashboard/ folder in your file explorer.
+2. Double-click Head of Retail - Monthly Executive Dashboard.html (or drag it into any web browser) to explore the interactive visuals.
+
 ## 📁 Repository Contents & SQL Views
+
+### Files in This Repository
 
 | File / Folder | Description |
 | :--- | :--- |
