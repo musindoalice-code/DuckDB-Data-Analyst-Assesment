@@ -1070,6 +1070,21 @@ plt.show()
 
 # COMMAND ----------
 
+# DBTITLE 1,Inspect legacy tables and R1 figures
+display(con.execute("DESCRIBE legacy_reports").df())
+display(con.execute("DESCRIBE legacy_report_figures").df())
+display(con.execute("DESCRIBE product_cost_greg").df())
+display(con.execute("DESCRIBE mkt_category_month").df())
+
+display(con.execute("SELECT * FROM legacy_reports").df())
+display(con.execute("SELECT * FROM legacy_report_figures WHERE report_id = 'R1'").df())
+
+# COMMAND ----------
+
+
+
+# COMMAND ----------
+
 # MAGIC %md
 # MAGIC Task7. Recommendations Supported by the Evidence
 
@@ -1079,3 +1094,63 @@ plt.show()
 # MAGIC - 1. Enforce a Single Gold Semantic Layer & Decommission Calendar-Month Reports: Retire R9, R10, and R8 immediately, and migrate R1, R5, and R11 onto the Gold dim_date (4-4-5 fiscal calendar) and net_amount definitions so Merchandise, Marketing, and Pharmacy stop debating conflicting monthly numbers.
 # MAGIC - 2. Mandate Difference-in-Differences (DiD) & Audited Randomization for Campaigns: Freeze budget expansion on WC-2026-03 until R7 is replaced with a pre/post DiD view (vw_q5_campaign_wc202603_evaluation), and audit the C900xxx customer keys in fact_campaign_audience to ensure future holdouts are randomly stratified across spend tiers.
 # MAGIC - 3. Standardize SCD Type 2 Filtering Across All Member Metrics: Enforce is_current_tier = TRUE (and point-in-time valid date joins for historical analysis) as a mandatory rule in all Wellness Club queries (R3, R12) to prevent duplicate member counts from historical tier changes
+
+# COMMAND ----------
+
+# Cell 1: All 12 rows of legacy_reports
+display(con.execute("SELECT * FROM legacy_reports").df())
+
+
+# COMMAND ----------
+
+# Cell 2: R1 / R01 figures and schema
+display(con.execute("SELECT * FROM legacy_report_figures WHERE report_id IN ('R1', 'R01')").df())
+
+
+# COMMAND ----------
+
+# Cell 3: Cost and Marketing summary schemas
+display(con.execute("DESCRIBE product_cost_greg").df())
+display(con.execute("DESCRIBE mkt_category_month").df())
+
+
+# COMMAND ----------
+
+print("=== LEGACY REPORTS ===")
+print(con.execute("SELECT * FROM legacy_reports").df().to_string())
+
+print("\n=== R1 FIGURES ===")
+print(con.execute("SELECT * FROM legacy_report_figures WHERE report_id = 'R1'").df().to_string())
+
+print("\n=== COST & MKT SCHEMAS ===")
+print(con.execute("DESCRIBE product_cost_greg").df().to_string())
+print(con.execute("DESCRIBE mkt_category_month").df().to_string())
+
+
+# COMMAND ----------
+
+# DBTITLE 1,Marketing sample, fiscal period dates, and return rows
+print("=== MKT_CATEGORY_MONTH SAMPLE ===")
+print(con.execute("SELECT DISTINCT month, source FROM mkt_category_month ORDER BY month").df().to_string())
+
+print("\n=== RETURNS & FISCAL PERIOD 12 CHECK ===")
+print(con.execute("""
+    SELECT 
+        d.fiscal_year, d.fiscal_period, MIN(d.date_key) AS start_dt, MAX(d.date_key) AS end_dt
+    FROM dim_date d
+    WHERE d.year = 2026 AND d.month IN (2, 3, 4)
+    GROUP BY d.fiscal_year, d.fiscal_period
+    ORDER BY start_dt
+""").df().to_string())
+
+print("\n=== NEGATIVE / RETURN ROWS IN FACT_SALES_LINE ===")
+print(con.execute("""
+    SELECT 
+        CASE WHEN gross_amount < 0 OR quantity < 0 THEN 'return' ELSE 'sale' END AS row_type,
+        COUNT(*) AS cnt,
+        SUM(gross_amount) AS sum_gross,
+        SUM(net_amount) AS sum_net
+    FROM fact_sales_line
+    GROUP BY 1
+""").df().to_string())
+

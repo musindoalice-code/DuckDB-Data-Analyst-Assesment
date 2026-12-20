@@ -1,0 +1,846 @@
+# =====================================================================
+# DUCKDB DATA ANALYST — ASSESSMENT: COMPLETE CODE COLLECTION
+#
+# Compiled from two workspace notebooks:
+#   1. "DuckDB Database Attach" — environment setup, attaching the
+#      database, and first exploration queries.
+#   2. "DUCKDB Data Analyst"     — the full assessment: data-quality
+#      checks, dimensional analysis, and Tasks 1–6 (views + charts).
+#
+# Database: /Workspace/Users/musindo.alice@gmail.com/Drafts/assessment.duckdb
+# Tables:   dim_customer, dim_date, dim_product, dim_store,
+#           fact_campaign_audience, fact_sales_line, legacy_reports,
+#           legacy_report_figures, product_cost_greg, mkt_category_month
+#
+# NOTE: notebook-only magics (%pip, %sql, %restart_python, !pip) are kept
+# as comments so this file is valid Python. Exact duplicate cells from the
+# notebooks (repeated SHOW TABLES / DESCRIBE calls) are listed once.
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# PART 0 — ENVIRONMENT SETUP (notebook cell magics, run once per session)
+# ---------------------------------------------------------------------
+# %pip install duckdb seaborn
+# (restart the Python session afterwards if the install output asks you to)
+
+import duckdb
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+
+# ---------------------------------------------------------------------
+# PART 1 — DUCKDB DATABASE ATTACH (setup & first exploration)
+# ---------------------------------------------------------------------
+
+# Check the installed DuckDB version
+print(duckdb.__version__)
+
+# Attach a DuckDB file as a named database
+duckdb.sql("ATTACH 'new_database.db' AS new_db;")
+
+# (SQL cell — ran on Databricks Spark to locate the source table: 315,182 rows)
+# %sql SELECT COUNT(*) FROM workspace.default.data_analyst_fact_sales_line;
+
+# Connect to a DuckDB file directly
+db_path = "/Workspace/Users/musindo.alice@gmail.com/brightlearn.duckdb"
+con = duckdb.connect(db_path)
+
+# Smoke-test the connection
+result = con.execute("SELECT 1 AS test")
+display(result.df())
+
+# Attach the assessment database (read-only) and show its tables with row counts
+con.execute("ATTACH IF NOT EXISTS '/Workspace/Users/musindo.alice@gmail.com/Drafts/assessment.duckdb' AS assessment (READ_ONLY)")
+
+tables = con.execute("""
+    SELECT table_name
+    FROM duckdb_tables()
+    WHERE database_name = 'assessment'
+    ORDER BY table_name
+""").df()
+tables["row_count"] = [
+    con.execute(f"SELECT COUNT(*) FROM assessment.{t}").fetchone()[0]
+    for t in tables["table_name"]
+]
+display(tables)
+
+# Top 5 products by net sales
+top_products = con.execute("""
+    SELECT p.category,
+           p.product_name,
+           SUM(f.net_amount) AS net_sales
+    FROM assessment.fact_sales_line f
+    JOIN assessment.dim_product p USING (product_key)
+    GROUP BY p.category, p.product_name
+    ORDER BY net_sales DESC
+    LIMIT 5
+""").df()
+display(top_products)
+
+# Net sales by month
+sales_by_month = con.execute("""
+    SELECT d.year,
+           d.month,
+           d.month_name,
+           SUM(f.net_amount) AS net_sales
+    FROM assessment.fact_sales_line f
+    JOIN assessment.dim_date d USING (date_key)
+    GROUP BY d.year, d.month, d.month_name
+    ORDER BY d.year, d.month
+""").df()
+display(sales_by_month)
+
+# Net sales by customer tier (current tier only — dim_customer keeps tier history)
+sales_by_tier = con.execute("""
+    SELECT c.tier,
+           COUNT(DISTINCT f.customer_key) AS customers,
+           SUM(f.net_amount) AS net_sales
+    FROM assessment.fact_sales_line f
+    JOIN assessment.dim_customer c
+      ON f.customer_key = c.customer_key AND c.is_current_tier = TRUE
+    GROUP BY c.tier
+    ORDER BY net_sales DESC
+""").df()
+display(sales_by_tier)
+
+
+# ---------------------------------------------------------------------
+# PART 2 — MAIN NOTEBOOK: CONNECT TO ASSESSMENT.DB & VERIFY
+# ---------------------------------------------------------------------
+
+con = duckdb.connect("/Workspace/Users/musindo.alice@gmail.com/Drafts/assessment.duckdb")
+
+con.execute("SHOW TABLES").df()
+
+# Confirm fact_sales_line row count against the expected value
+expected_rows = 315182
+count = con.execute('SELECT COUNT(*) FROM fact_sales_line').fetchone()[0]
+print(f'fact_sales_line row count: {count}')
+if count == expected_rows:
+    print(f'PASS: matches the expected {expected_rows:,} rows')
+else:
+    print(f'FAIL: expected {expected_rows:,} rows')
+
+# Row counts for every table in the database
+tables = [
+    "fact_sales_line",
+    "fact_campaign_audience",
+    "dim_customer",
+    "dim_product",
+    "dim_store",
+    "dim_date",
+    "legacy_reports",
+    "legacy_report_figures",
+    "product_cost_greg",
+    "mkt_category_month"
+]
+
+for table in tables:
+    result = con.execute(
+        f"SELECT COUNT(*) FROM {table}"
+    ).fetchone()[0]
+
+    print(table, result)
+
+
+# ---------------------------------------------------------------------
+# PART 3 — TABLE SCHEMAS (DESCRIBE)
+# ---------------------------------------------------------------------
+
+con.execute("DESCRIBE fact_sales_line").df()
+con.execute("DESCRIBE dim_date").df()
+con.execute("DESCRIBE dim_product").df()
+con.execute("DESCRIBE fact_campaign_audience").df()
+con.execute("DESCRIBE dim_customer").df()
+con.execute("DESCRIBE dim_store").df()
+con.execute("DESCRIBE legacy_reports").df()
+con.execute("DESCRIBE product_cost_greg").df()
+con.execute("DESCRIBE mkt_category_month").df()
+
+
+# ---------------------------------------------------------------------
+# PART 4 — DATA QUALITY CHECKS
+# ---------------------------------------------------------------------
+
+# Missing customer_key values in fact_sales_line
+con.execute("""
+SELECT
+    COUNT(*) AS total_records,
+    COUNT(customer_key) AS populated_customers,
+    COUNT(*) - COUNT(customer_key) AS missing_customers
+FROM fact_sales_line
+""").df()
+
+# Populated vs missing values for the key columns
+con.execute("""
+SELECT
+    COUNT(*) AS total_records,
+    COUNT(transaction_id) AS transaction_ids,
+    COUNT(product_key) AS product_keys,
+    COUNT(store_key) AS store_keys,
+    COUNT(customer_key) AS customer_keys
+FROM fact_sales_line
+""").df()
+
+# Duplicate transaction/product records
+con.execute("""
+SELECT
+    transaction_id,
+    product_key,
+    COUNT(*) AS record_count
+FROM fact_sales_line
+GROUP BY
+    transaction_id,
+    product_key
+HAVING COUNT(*) > 1
+ORDER BY record_count DESC
+""").df()
+
+# Date range of fact_sales_line (date column is date_key)
+con.execute("""
+SELECT
+    MIN(date_key) AS first_transaction,
+    MAX(date_key) AS last_transaction,
+    COUNT(DISTINCT date_key) AS trading_days
+FROM fact_sales_line
+""").df()
+
+
+# ---------------------------------------------------------------------
+# PART 5 — NET SALES BY CATEGORY & FISCAL YEAR (SQL + pandas)
+# ---------------------------------------------------------------------
+
+query = """
+SELECT
+    d.fiscal_year,
+    d.fiscal_period,
+    p.category,
+    SUM(f.net_amount) AS total_net_sales
+
+FROM fact_sales_line AS f
+
+INNER JOIN dim_date AS d
+    ON f.date_key = d.date_key
+
+INNER JOIN dim_product AS p
+    ON f.product_key = p.product_key
+
+WHERE d.fiscal_year IN (2026, 2027)
+
+GROUP BY
+    d.fiscal_year,
+    d.fiscal_period,
+    p.category
+
+ORDER BY
+    d.fiscal_year,
+    d.fiscal_period,
+    p.category
+"""
+df = pd.read_sql(query, con)
+print(df)
+
+# (original cell fixed a stale column name in the query string)
+query = query.replace("p.product_category", "p.category")
+result = con.execute(query).df()
+
+display(result)
+
+# Total net sales by category (FY2026–FY2027)
+category_sales = (
+    result
+    .groupby("category", as_index=False)["total_net_sales"]
+    .sum()
+    .sort_values("total_net_sales", ascending=False)
+)
+display(category_sales)
+
+# Net sales by category and fiscal year
+category_sales_fy = (
+    result
+    .groupby(["fiscal_year", "category"], as_index=False)["total_net_sales"]
+    .sum()
+)
+display(category_sales_fy)
+
+
+# ---------------------------------------------------------------------
+# PART 6 — CUSTOMER TABLE ANALYSIS (dim_customer)
+# ---------------------------------------------------------------------
+
+con.execute("DESCRIBE dim_customer").df()
+
+con.execute("SELECT * FROM dim_customer LIMIT 10").df()
+
+# Get the active customer base (current SCD Type 2 rows only)
+con.execute("""
+SELECT customer_key, tier, province, age_band
+FROM dim_customer
+WHERE is_current_tier = TRUE
+""").df()
+
+# Count current customers by tier and province
+con.execute("""
+SELECT province, tier, COUNT(customer_key) AS total_customers
+FROM dim_customer
+WHERE is_current_tier = TRUE
+GROUP BY province, tier
+ORDER BY province, total_customers DESC
+""").df()
+
+# View a single customer's tier journey: trace upgrades/downgrades over time
+con.execute("""
+SELECT customer_key, tier, tier_valid_from, tier_valid_to, is_current_tier
+FROM dim_customer
+WHERE customer_key = 'C000008'
+ORDER BY tier_valid_from ASC
+""").df()
+
+# Calculate customer tenure: days since join_date for current customers
+con.execute("""
+SELECT 
+    customer_key, 
+    tier, 
+    date_diff('day', join_date, CURRENT_DATE) AS days_since_joined
+FROM dim_customer
+WHERE is_current_tier = TRUE
+ORDER BY days_since_joined DESC
+""").df()
+
+# Check for duplicate "current" records (more than one is_current_tier = TRUE row)
+con.execute("""
+SELECT customer_key, COUNT(*) AS current_row_count
+FROM dim_customer
+WHERE is_current_tier = TRUE
+GROUP BY customer_key
+HAVING COUNT(*) > 1
+""").df()
+
+# Check for duplicated email_hash records
+con.execute("""
+SELECT
+    email_hash,
+    COUNT(*) AS number_of_records
+FROM dim_customer
+GROUP BY email_hash
+HAVING COUNT(*) > 1
+ORDER BY number_of_records DESC
+""").df()
+
+
+# ---------------------------------------------------------------------
+# PART 7 — SALES FACT ANALYSIS (fact_sales_line)
+# ---------------------------------------------------------------------
+
+con.execute("DESCRIBE fact_sales_line").df()
+
+con.execute("SELECT * FROM fact_sales_line LIMIT 10").df()
+
+# Store revenue breakdown: gross sales, discounts, fees, net revenue per store
+con.execute("""
+SELECT 
+    store_key,
+    COUNT(*) AS total_transactions,
+    SUM(quantity) AS units_sold,
+    SUM(gross_amount) AS total_gross,
+    SUM(discount_amount) AS total_discounts,
+    SUM(dispensing_fee) AS total_fees,
+    SUM(net_amount) AS total_net_revenue
+FROM fact_sales_line
+GROUP BY store_key
+ORDER BY total_net_revenue DESC
+""").df()
+
+# Discount impact by funder (vendor, pharmacy_boost, etc.)
+con.execute("""
+SELECT 
+    discount_funder,
+    COUNT(*) AS discounted_items,
+    SUM(discount_amount) AS total_discount_value,
+    AVG(discount_amount / NULLIF(gross_amount, 0)) * 100 AS avg_discount_pct
+FROM fact_sales_line
+WHERE discount_amount > 0
+GROUP BY discount_funder
+""").df()
+
+# Top-selling products by revenue and volume
+con.execute("""
+SELECT 
+    product_key,
+    SUM(quantity) AS total_units,
+    SUM(net_amount) AS total_net_revenue
+FROM fact_sales_line
+GROUP BY product_key
+ORDER BY total_net_revenue DESC
+LIMIT 10
+""").df()
+
+# Spending by current loyalty tier and province (customer + sales join)
+con.execute("""
+SELECT 
+    c.province,
+    c.tier,
+    COUNT(DISTINCT s.customer_key) AS active_buyers,
+    SUM(s.net_amount) AS total_spend,
+    AVG(s.net_amount) AS avg_transaction_value
+FROM fact_sales_line s
+JOIN dim_customer c 
+    ON s.customer_key = c.customer_key
+WHERE c.is_current_tier = TRUE
+GROUP BY c.province, c.tier
+ORDER BY total_spend DESC
+""").df()
+
+# Match each sale to the exact loyalty tier held on the transaction date
+con.execute("""
+SELECT 
+    c.tier AS tier_at_time_of_purchase,
+    COUNT(*) AS total_purchases,
+    SUM(s.net_amount) AS total_revenue
+FROM fact_sales_line s
+JOIN dim_customer c 
+    ON s.customer_key = c.customer_key
+    AND s.date_key BETWEEN c.tier_valid_from AND c.tier_valid_to
+GROUP BY c.tier
+""").df()
+
+
+# ---------------------------------------------------------------------
+# PART 8 — DATE DIMENSION ANALYSIS (dim_date, 4-4-5 fiscal calendar)
+# ---------------------------------------------------------------------
+
+con.execute("DESCRIBE dim_date").df()
+
+con.execute("SELECT * FROM dim_date LIMIT 10").df()
+
+# Start and end dates: full date range and total row count
+con.execute("""
+SELECT 
+    MIN(date_key) AS earliest_date,
+    MAX(date_key) AS latest_date,
+    COUNT(*) AS total_days
+FROM dim_date
+""").df()
+
+# Check for duplicate dates
+con.execute("""
+SELECT date_key, COUNT(*) AS duplicate_count
+FROM dim_date
+GROUP BY date_key
+HAVING COUNT(*) > 1
+""").df()
+
+# Check for missing calendar days
+con.execute("""
+SELECT 
+    date_key,
+    LAG(date_key) OVER (ORDER BY date_key) AS previous_date,
+    date_diff('day', previous_date, date_key) AS days_since_previous
+FROM dim_date
+QUALIFY days_since_previous > 1
+""").df()
+
+# Verify weekend flags
+df = con.execute("""
+SELECT day_of_week, is_weekend, COUNT(*) AS day_count
+FROM dim_date
+GROUP BY day_of_week, is_weekend
+ORDER BY day_of_week""").df()
+print(df)
+
+# Check days and weeks per fiscal year
+con.execute("""
+SELECT 
+    fiscal_year,
+    MIN(date_key) AS fiscal_start_date,
+    MAX(date_key) AS fiscal_end_date,
+    MAX(fiscal_week) AS total_fiscal_weeks,
+    COUNT(*) AS total_fiscal_days
+FROM dim_date
+GROUP BY fiscal_year
+ORDER BY fiscal_year
+""").df()
+
+# Verify the 4-4-5 period pattern: weeks and days per fiscal_period
+con.execute("""
+SELECT
+    fiscal_year,
+    fiscal_quarter,
+    fiscal_period,
+    COUNT(DISTINCT fiscal_week) AS weeks_in_period,
+    COUNT(*) AS days_in_period
+FROM dim_date
+GROUP BY fiscal_year, fiscal_quarter, fiscal_period
+ORDER BY fiscal_year, fiscal_period
+""").df()
+
+# See how calendar months split across fiscal periods
+con.execute("""
+SELECT
+    year AS calendar_year,
+    month,
+    month_name,
+    fiscal_year,
+    fiscal_period,
+    COUNT(*) AS overlapping_days
+FROM dim_date
+GROUP BY year, month, month_name, fiscal_year, fiscal_period
+ORDER BY year, month, fiscal_period
+""").df()
+
+# Sales performance across time (verified dates table joined to sales fact)
+con.execute("""
+SELECT
+    d.fiscal_year,
+    d.fiscal_quarter,
+    d.fiscal_period,
+    COUNT(DISTINCT d.fiscal_week) AS weeks_in_period,
+    SUM(s.net_amount) AS total_net_revenue,
+    SUM(s.net_amount) / COUNT(DISTINCT d.fiscal_week) AS avg_weekly_revenue
+FROM fact_sales_line s
+JOIN dim_date d
+    ON s.date_key = d.date_key
+GROUP BY d.fiscal_year, d.fiscal_quarter, d.fiscal_period
+ORDER BY d.fiscal_year, d.fiscal_period
+""").df()
+
+# Calendar month vs. fiscal period revenue reconciliation
+con.execute("""
+SELECT
+    d.year AS calendar_year,
+    d.month_name AS calendar_month,
+    d.fiscal_year,
+    d.fiscal_period,
+    SUM(s.net_amount) AS net_revenue
+FROM fact_sales_line s
+JOIN dim_date d
+    ON s.date_key = d.date_key
+GROUP BY d.year, d.month, d.month_name, d.fiscal_year, d.fiscal_period
+ORDER BY d.year, d.month, d.fiscal_period
+""").df()
+
+
+# ---------------------------------------------------------------------
+# PART 9 — TASK 1. NET SALES BY CATEGORY (FY2026 & FY2027)
+# ---------------------------------------------------------------------
+
+# Create the view in the DuckDB database
+con.execute("""
+CREATE OR REPLACE VIEW vw_q1_net_sales_by_category AS
+SELECT
+    d.fiscal_year,
+    d.fiscal_period,
+    p.category,
+    COUNT(DISTINCT s.transaction_id) AS transactions,
+    SUM(s.quantity) AS units_sold,
+    SUM(s.net_amount) AS net_sales
+FROM fact_sales_line s
+JOIN dim_date d
+    ON s.date_key = d.date_key
+JOIN dim_product p
+    ON s.product_key = p.product_key
+WHERE d.fiscal_year IN (2026, 2027)
+GROUP BY
+    d.fiscal_year,
+    d.fiscal_period,
+    p.category
+ORDER BY
+    d.fiscal_year,
+    d.fiscal_period,
+    p.category
+""")
+
+# Plot net sales by category across fiscal periods
+df1 = con.execute("SELECT * FROM vw_q1_net_sales_by_category").df()
+df1["period_label"] = "FY" + df1["fiscal_year"].astype(str) + "-P" + df1["fiscal_period"].astype(str).str.zfill(2)
+
+plt.figure(figsize=(12, 6))
+sns.lineplot(data=df1, x="period_label", y="net_sales", hue="category", marker="o", linewidth=2)
+plt.title("Net Sales by Category Across Fiscal Periods (FY2026 - FY2027)")
+plt.xlabel("Fiscal Period")
+plt.ylabel("Net Sales (ZAR)")
+plt.xticks(rotation=45)
+plt.grid(True, linestyle="--", alpha=0.5)
+plt.tight_layout()
+plt.show()
+
+
+# ---------------------------------------------------------------------
+# PART 10 — TASK 2. WELLNESS CLUB ACTIVE MEMBERS & ANNUAL SPEND
+# ---------------------------------------------------------------------
+
+# Create the view in the DuckDB database
+con.execute("""
+CREATE OR REPLACE VIEW vw_q2_wellness_club_annual_spend AS
+WITH current_members AS (
+    SELECT DISTINCT customer_key
+    FROM dim_customer
+    WHERE is_current_tier = TRUE
+),
+anchor_date AS (
+    SELECT MAX(d.date_key) AS max_date
+    FROM fact_sales_line s
+    JOIN dim_date d ON s.date_key = d.date_key
+),
+member_spend_12m AS (
+    SELECT
+        cm.customer_key,
+        COALESCE(SUM(s.net_amount), 0) AS spend_12m
+    FROM current_members cm
+    CROSS JOIN anchor_date ad
+    LEFT JOIN fact_sales_line s
+        ON cm.customer_key = s.customer_key
+        AND s.date_key > ad.max_date - INTERVAL '364' DAY
+    GROUP BY cm.customer_key
+)
+SELECT
+    COUNT(*) AS total_current_members,
+    SUM(CASE WHEN spend_12m > 0 THEN 1 ELSE 0 END) AS active_shopping_members_12m,
+    SUM(spend_12m) AS total_member_net_sales_12m,
+    AVG(spend_12m) AS avg_annual_spend_all_members,
+    AVG(CASE WHEN spend_12m > 0 THEN spend_12m END) AS avg_annual_spend_active_shoppers
+FROM member_spend_12m
+""")
+
+# Member-level 12m spend distribution plot
+df2 = con.execute("""
+    WITH anchor AS (SELECT MAX(d.date_key) AS max_dt FROM fact_sales_line s JOIN dim_date d ON s.date_key = d.date_key)
+    SELECT c.customer_key, COALESCE(SUM(s.net_amount), 0) AS spend_12m
+    FROM dim_customer c
+    CROSS JOIN anchor a
+    LEFT JOIN fact_sales_line s ON c.customer_key = s.customer_key
+        AND s.date_key > a.max_dt - INTERVAL '364' DAY
+    WHERE c.is_current_tier = TRUE
+    GROUP BY c.customer_key
+""").df()
+
+plt.figure(figsize=(10, 5))
+sns.histplot(df2[df2["spend_12m"] > 0]["spend_12m"], bins=40, kde=True, color="#2b5c8f")
+plt.axvline(df2["spend_12m"].mean(), color="red", linestyle="--", label=f"Mean (All): R{df2['spend_12m'].mean():,.0f}")
+plt.axvline(df2[df2["spend_12m"] > 0]["spend_12m"].mean(), color="green", linestyle="--", label=f"Mean (Active): R{df2[df2['spend_12m'] > 0]['spend_12m'].mean():,.0f}")
+plt.title("Wellness Club: Trailing 12-Month Spend Distribution per Member")
+plt.xlabel("12-Month Net Spend (ZAR)")
+plt.ylabel("Member Count")
+plt.legend()
+plt.tight_layout()
+plt.show()
+
+
+# ---------------------------------------------------------------------
+# PART 11 — TASK 3. 18-MONTH NET SALES GROWTH: CATEGORY, STORE,
+#                  PRICE VS. VOLUME
+# ---------------------------------------------------------------------
+
+# Create the view in the DuckDB database
+con.execute("""
+CREATE OR REPLACE VIEW vw_q3_growth_price_vs_volume AS
+WITH date_bounds AS (
+    SELECT
+        MIN(d.date_key) AS min_dt,
+        MAX(d.date_key) AS max_dt
+    FROM fact_sales_line s
+    JOIN dim_date d ON s.date_key = d.date_key
+),
+period_agg AS (
+    SELECT
+        CASE
+            WHEN d.date_key <= db.min_dt + INTERVAL '273' DAY THEN 'P1_First_9M'
+            ELSE 'P2_Last_9M'
+        END AS half_window,
+        p.category,
+        st.store_name,
+        SUM(s.quantity) AS units,
+        SUM(s.net_amount) AS net_sales
+    FROM fact_sales_line s
+    JOIN dim_date d ON s.date_key = d.date_key
+    JOIN dim_product p ON s.product_key = p.product_key
+    JOIN dim_store st ON s.store_key = st.store_key
+    CROSS JOIN date_bounds db
+    GROUP BY 1, 2, 3
+),
+paired AS (
+    SELECT
+        category,
+        store_name,
+        SUM(CASE WHEN half_window = 'P1_First_9M' THEN units ELSE 0 END) AS q1,
+        SUM(CASE WHEN half_window = 'P2_Last_9M' THEN units ELSE 0 END) AS q2,
+        SUM(CASE WHEN half_window = 'P1_First_9M' THEN net_sales ELSE 0 END) AS r1,
+        SUM(CASE WHEN half_window = 'P2_Last_9M' THEN net_sales ELSE 0 END) AS r2
+    FROM period_agg
+    GROUP BY category, store_name
+)
+SELECT
+    category,
+    store_name,
+    r1 AS prior_net_sales,
+    r2 AS current_net_sales,
+    (r2 - r1) AS total_net_sales_growth,
+    (q2 - q1) * COALESCE(r1 / NULLIF(q1, 0), 0) AS volume_growth_rand,
+    (COALESCE(r2 / NULLIF(q2, 0), 0) - COALESCE(r1 / NULLIF(q1, 0), 0)) * q2 AS price_growth_rand
+FROM paired
+""")
+
+# Growth decomposition plot (volume vs. price by category)
+df3 = con.execute("""
+    SELECT
+        category,
+        SUM(volume_growth_rand) AS volume_growth,
+        SUM(price_growth_rand) AS price_growth,
+        SUM(total_net_sales_growth) AS total_growth
+    FROM vw_q3_growth_price_vs_volume
+    GROUP BY category
+    ORDER BY total_growth DESC
+""").df()
+
+ax = df3.set_index("category")[["volume_growth", "price_growth"]].plot(
+    kind="bar", stacked=True, figsize=(10, 6), color=["#1f77b4", "#ff7f0e"]
+)
+plt.axhline(0, color="black", linewidth=0.8)
+plt.title("18-Month Net Sales Growth Decomposition: Volume vs. Price by Category")
+plt.ylabel("Net Sales Growth (ZAR)")
+plt.xlabel("Category")
+plt.xticks(rotation=30, ha="right")
+plt.legend(["Volume-Driven Growth", "Price-Driven Growth"])
+plt.tight_layout()
+plt.show()
+
+
+# ---------------------------------------------------------------------
+# PART 12 — TASK 4. CATEGORY EARNINGS & MARKETING SUMMARY
+#                  RECONCILIATION
+# ---------------------------------------------------------------------
+
+# Create the view in the DuckDB database
+con.execute("""
+CREATE OR REPLACE VIEW vw_q4_category_earnings_bridge AS
+SELECT
+    p.category,
+    SUM(s.gross_amount) AS gross_till_sales,
+    SUM(s.discount_amount) AS total_discounts,
+    SUM(CASE WHEN s.discount_funder = 'vendor' THEN s.discount_amount ELSE 0 END) AS vendor_funded_discounts,
+    SUM(s.dispensing_fee) AS dispensing_fees,
+    SUM(s.net_amount) AS gold_net_sales
+FROM fact_sales_line s
+JOIN dim_product p
+    ON s.product_key = p.product_key
+GROUP BY p.category
+""")
+
+# Revenue & discount bridge plot
+df4 = con.execute("SELECT * FROM vw_q4_category_earnings_bridge ORDER BY gold_net_sales DESC").df()
+
+df4_melted = df4.melt(
+    id_vars="category",
+    value_vars=["gross_till_sales", "gold_net_sales", "total_discounts"],
+    var_name="Metric",
+    value_name="Amount_ZAR"
+)
+
+plt.figure(figsize=(10, 6))
+sns.barplot(data=df4_melted, y="category", x="Amount_ZAR", hue="Metric")
+plt.title("Category Revenue & Discount Bridge (Gross Till vs. Gold Net Sales)")
+plt.xlabel("Amount (ZAR)")
+plt.ylabel("Category")
+plt.tight_layout()
+plt.show()
+
+
+# ---------------------------------------------------------------------
+# PART 13 — TASK 5. MARCH 2026 CAMPAIGN EVALUATION & HOLDOUT
+#                  SAMPLE SIZE
+# ---------------------------------------------------------------------
+
+# Create the view in the DuckDB database
+con.execute("""
+CREATE OR REPLACE VIEW vw_q5_campaign_wc202603_evaluation AS
+WITH member_windows AS (
+    SELECT
+        ca.audience_group,
+        ca.customer_key,
+        SUM(CASE
+            WHEN d.date_key BETWEEN DATE '2025-12-08' AND DATE '2026-03-01'
+            THEN s.net_amount ELSE 0
+        END) AS pre_12w_spend,
+        SUM(CASE
+            WHEN d.date_key BETWEEN DATE '2026-03-02' AND DATE '2026-05-24'
+            THEN s.net_amount ELSE 0
+        END) AS post_12w_spend
+    FROM fact_campaign_audience ca
+    LEFT JOIN fact_sales_line s
+        ON ca.customer_key = s.customer_key
+    LEFT JOIN dim_date d
+        ON s.date_key = d.date_key
+    WHERE ca.campaign_id = 'WC-2026-03'
+    GROUP BY ca.audience_group, ca.customer_key
+)
+SELECT
+    audience_group,
+    COUNT(*) AS member_count,
+    AVG(pre_12w_spend) AS avg_pre_12w_spend,
+    AVG(post_12w_spend) AS avg_post_12w_spend,
+    AVG(post_12w_spend - pre_12w_spend) AS avg_spend_change,
+    STDDEV_SAMP(post_12w_spend) AS sd_post_12w_spend,
+    SUM(post_12w_spend) AS total_post_12w_spend
+FROM member_windows
+GROUP BY audience_group
+""")
+
+# Difference-in-differences plot (treatment vs. holdout)
+df5 = con.execute("SELECT * FROM vw_q5_campaign_wc202603_evaluation").df()
+
+plt.figure(figsize=(8, 5))
+for _, row in df5.iterrows():
+    plt.plot(
+        ["Pre-Campaign (12W)", "Post-Campaign (12W)"],
+        [row["avg_pre_12w_spend"], row["avg_post_12w_spend"]],
+        marker="o", linewidth=2.5, label=f"{row['audience_group'].capitalize()} (n={row['member_count']:,})"
+    )
+
+plt.title("WC-2026-03 Difference-in-Differences: Treatment vs. Holdout Spend")
+plt.ylabel("Average Spend per Member (ZAR)")
+plt.grid(True, linestyle="--", alpha=0.5)
+plt.legend()
+plt.tight_layout()
+plt.show()
+
+
+# ---------------------------------------------------------------------
+# PART 14 — TASK 6. AUDITING legacy_reports & EXPLAINING R01
+#                  (March 2026 calendar vs. Gold fiscal period)
+# ---------------------------------------------------------------------
+
+# Create the view in the DuckDB database
+con.execute("""
+CREATE OR REPLACE VIEW vw_q6_r1_vs_gold_reconciliation AS
+SELECT
+    CASE
+        WHEN d.year = 2026 AND d.month = 3 AND d.fiscal_period != 12 THEN '1. Calendar Mar days outside Fiscal Period'
+        WHEN d.year = 2026 AND d.month = 3 AND d.fiscal_period = 12 THEN '2. Overlap Days (In both Mar 2026 & Fiscal Period)'
+        WHEN (d.year != 2026 OR d.month != 3) AND d.fiscal_period = 12 THEN '3. Fiscal Period days outside Calendar Mar'
+    END AS bridge_component,
+    COUNT(DISTINCT d.date_key) AS day_count,
+    SUM(s.gross_amount) AS r1_gross_till_sales,
+    -SUM(s.discount_amount) AS less_discounts,
+    SUM(s.dispensing_fee) AS plus_dispensing_fees,
+    SUM(s.net_amount) AS gold_net_sales
+FROM fact_sales_line s
+JOIN dim_date d
+    ON s.date_key = d.date_key
+WHERE (d.year = 2026 AND d.month = 3)
+   OR (d.fiscal_year = 2026 AND d.fiscal_period = 12)
+GROUP BY 1
+ORDER BY 1
+""")
+
+# R1 vs Gold bridge plot
+df6 = con.execute("SELECT * FROM vw_q6_r1_vs_gold_reconciliation").df()
+
+df6.set_index("bridge_component")[["r1_gross_till_sales", "less_discounts", "plus_dispensing_fees", "gold_net_sales"]].plot(
+    kind="bar", figsize=(10, 5)
+)
+plt.title("R1 (Calendar March 2026) vs. Gold (FY2026 Fiscal Period) Reconciliation")
+plt.ylabel("Amount (ZAR)")
+plt.xticks(rotation=20, ha="right")
+plt.tight_layout()
+plt.show()
