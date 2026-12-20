@@ -32,7 +32,7 @@ My goal wasn't just to pull numbers—it was to build a **single source of truth
 ## 📊 Executive Summary & Key Findings
 
 * **Wellness Club Member Value (Q2):** Out of **6,240** active Wellness Club members, **6,230** shopped in the past 12 months—generating **R142,524,460.32** in net sales (**R22,840.46** per member, or **R22,877.97** per active shopper).
-* **Category Profitability (Q4):** **Beauty** leads defended gross margin at **R23.67M** (excluding R18.90M in uncosted SKU sales), followed by **Front Shop** (R19.07M), **Baby** (R13.52M), **Dispensary** (R11.96M), **Pharmacy OTC** (R9.10M), and **Wellness Food** (R3.13M).
+* **Category Profitability (Q4):** **Beauty** leads defended gross margin at **R22.22M** (excluding R18.90M in uncosted SKU sales), followed by **Front Shop** (R17.43M), **Baby** (R12.66M), **Dispensary** (R10.80M), **Pharmacy OTC** (R8.46M), and **Wellness Food** (R2.98M).
 * **March 2026 Campaign Lift & Sample Sizing (Q5):** Across 2,422 treatment members vs. 1,054 holdout members in `WC-2026-03`, average 12-week spend rose by **+R1,951.66** in the treatment group vs. **+R258.29** in holdout. This gives a **net Difference-in-Differences uplift of +R1,693.38 per member** (~R4.10M total incremental net sales). To detect a 5% uplift (`R419.83` above the `R8,396.68` holdout baseline, SD `R9,189.08`) at 80% power ($\alpha = 0.05$), future campaigns need **7,512 holdout members per group**.
 * **Legacy Report Reconciliation (Q6):** Reconciling legacy report **R1** (March 2026) against **Gold** (FY2027 Period 1: `2026-02-23` to `2026-03-22`) produces **R0.00 variance** across all 6 categories once adjusted for:
   1. Calendar month vs. 4-4-5 fiscal cutoff dates

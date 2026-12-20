@@ -78,7 +78,7 @@ Metric Name	Grain	Formula	Population \& Rules	Time Basis	Source Tables	Known Lim
 
 
 
-• Result: Across FY2026 (Periods 1–12) and FY2027 periods to date (102 category-period rows), total net sales across the 18-month history equal R220,248,556.80, led by Beauty (R60,488,453.74) and Dispensary (R56,962,789.22), followed by Front shop (R42,199,465.03), Baby (R32,000,163.19), Pharmacy OTC (R21,461,522.82), and Wellness food (R7,136,181.80).
+• Result: Across FY2026 (Periods 1–12) and FY2027 periods to date (102 category-period rows), fiscal net sales total R199,663,290.91, led by Beauty (R55,063,003.67) and Dispensary (R51,590,433.77), followed by Front shop (R37,948,569.52), Baby (R29,107,241.38), Pharmacy OTC (R19,398,675.91), and Wellness food (R6,555,366.66). The earliest 30,880 rows (2025-01-01 to 2025-02-23, net sales R20,585,284.89) belong to fiscal year 2025 and fall outside the FY2026–FY2027 reporting window; the full 18-month history, as bridged in vw_q4, totals R220,248,575.80.
 
 • Checks Run: Verified row grain (fiscal\_year, fiscal\_period, category), confirmed zero NULL product/date keys, and reconciled period totals directly to fact\_sales\_line.
 
@@ -116,7 +116,7 @@ Metric Name	Grain	Formula	Population \& Rules	Time Basis	Source Tables	Known Lim
 
 • Which Categories Earn the Most \& How Much Is Defensible: Beauty leads defended gross margin at R22,215,420.88, followed by Front shop (R17,429,220.86), Baby (R12,659,248.16), Dispensary (R10,801,065.17), Pharmacy OTC (R8,462,371.07), and Wellness food (R2,977,151.09)—totaling R74,544,477.23 in defended gross margin. Because R65,520,736.72 of net sales belongs to SKUs with NULL unit costs in product\_cost\_greg, only the margin on costed SKUs can be defended.
 
-• Which Figure to Report: Report the Gold Layer (fact\_sales\_line + deduplicated product\_cost\_greg). Marketing's summary (mkt\_category\_month) understates Gold net sales in every single category by -R28,473,210.28 in aggregate (R191,775,346.52 vs. R220,248,556.80), ignores product costs, and uses unstandardized month labels (Sept-25).
+• Which Figure to Report: Report the Gold Layer (fact\_sales\_line + deduplicated product\_cost\_greg). Marketing's summary (mkt\_category\_month) understates Gold net sales in every single category by -R18,473,229.28 in aggregate (R201,775,346.52 vs. R220,248,575.80), ignores product costs, and uses unstandardized month labels (Sept-25).
 
 
 
@@ -216,7 +216,7 @@ Dispensary
 
 • Missing SKU Costs (R65.52M uncosted net sales in product\_cost\_greg): Requires Merchandise \& Finance to supply missing cost\_price records and confirm whether vendor-funded discounts rebate directly into gross margin.
 
-• Marketing Summary Gap (-R28.47M variance in mkt\_category\_month): Requires Marketing Operations to confirm why their monthly extract omits \~12.9% of Gold net sales across all 18 months (and standardize Sept-25 formatting).
+• Marketing Summary Gap (-R18.47M variance in mkt\_category\_month): Requires Marketing Operations to confirm why their monthly extract omits \~8.4% of Gold net sales across all 18 months (and standardize Sept-25 formatting).
 
 • Campaign Execution Costs: fact\_campaign\_audience tracks audience assignment and sales lift (+R4.10M) but lacks direct print/SMS/discount cost data; Marketing Finance must supply campaign spend to compute net ROI.
 
